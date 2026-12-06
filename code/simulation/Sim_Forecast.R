@@ -15,7 +15,7 @@ sim_forecast <- local({
     root <- parent
   }
 
-  function(simulation_dir, with_fgarch = FALSE) {
+  function(simulation_dir, with_fgarch = FALSE, workers = NULL) {
     if (missing(simulation_dir)) stop("Supply the directory containing the simulation TXT files.")
     if (!dir.exists(simulation_dir)) stop("Missing simulation directory: ", simulation_dir)
     simulation_dir <- normalizePath(simulation_dir, winslash = "/")
@@ -37,7 +37,16 @@ sim_forecast <- local({
     if (!length(trials) || !identical(trials, vol_trials)) {
       stop("Expected paired LogPrice_I_Iter<ID>.txt and Sigma_SM_I_Iter<ID>.txt in ", simulation_dir)
     }
-    message(scenario, ": ", length(trials), " paired trials; output: ", result_dir)
+    trials <- trials[!file.exists(file.path(result_dir, sprintf("forecast_%d.rds", trials)))]
+    if (!length(trials)) {
+      message("All trials already saved in ", result_dir)
+      return(invisible(result_dir))
+    }
+    if (is.null(workers)) workers <- min(4L, parallelly::availableCores(omit = 1L))
+    if (length(workers) != 1L || !is.numeric(workers) || !is.finite(workers) ||
+        workers < 1 || workers != floor(workers)) stop("workers must be a positive integer.")
+    workers <- min(workers, length(trials))
+    message(scenario, ": ", length(trials), " pending trials, ", workers, " worker(s); output: ", result_dir)
     dir.create(result_dir, recursive = TRUE, showWarnings = FALSE)
     source(file.path(root, "code", "utils", "functions.R"), local = TRUE, encoding = "UTF-8")
     library(vars)
@@ -47,6 +56,7 @@ sim_forecast <- local({
     if (with_fgarch) library(CurVol)
     data_n = 2880;
     data_N = 750;
+    Winlen_est = 500
     ell = 10;
     grid_interval_fVP = 30;
     data_n_lowfreq = 96;
@@ -57,9 +67,8 @@ sim_forecast <- local({
     }
     # 2 预测模型 ####
     ## 2.1 数据读取 ####
-    for(trail in trials){
+    forecast_trial <- function(trail, progress) {
       result_file <- file.path(result_dir, sprintf("forecast_%d.rds", trail))
-      if (file.exists(result_file)) next
       n_prices <- data_n * data_N + 1L
       Price_df = read.table(file.path(price_dir, sprintf("LogPrice_I_Iter%d.txt", trail)), nrows = n_prices)
       Return_df = diff(Price_df$V1)
@@ -78,7 +87,6 @@ sim_forecast <- local({
       Return_df_lowfreq = diff(Price_df_lowfreq)
 
       ## 2.2 数据预测 ####
-      Winlen_est = 500
       Winlen_fore = data_N - Winlen_est
       columns <- c('Real','BV','efVP','HAR_bv','fVP', if (with_fgarch) 'fGARCH', 'BV_5min')
       Forecasting_result <- matrix(NA_real_, Winlen_fore, length(columns), dimnames = list(NULL, columns))
@@ -89,11 +97,6 @@ sim_forecast <- local({
       Forecasting_result[,'BV'] = BV[(Winlen_est+1):length(IV_all)]
       start_time = proc.time()
       for(i in 1:Winlen_fore){
-        end_time = proc.time()
-        exe_time = end_time - start_time
-        print(Sys.time())
-        print(paste0('Trail:', trail, ' and day: ', i,' This_trail spent time: 用户:',
-                     round(exe_time[1],4),' 系统: ',round(exe_time[2],4), ' 流逝: ',round(exe_time[3],4)))
         ReturnDf_est = Return_df[((i-1)*data_n + 1):((i+Winlen_est-1)*data_n)] # 用于模型估计的收益率数据框
         ReturnDf_est_lowfreq = Return_df_lowfreq[((i-1)*data_n_lowfreq + 1):((i+Winlen_est-1)*data_n_lowfreq)]
 
@@ -122,38 +125,44 @@ sim_forecast <- local({
                                   grid_interval = grid_interval_fVP,score_predict_type = 'VAR')
         Forecasting_result[i,'fVP'] = mean(exp(logVolpredicted_fVP$predicted_logVolfun))
 
-        if (!with_fgarch) next
-        # fgarch
-        wrong_number = 0
-        max_attempts <- 5
-        attempt <- 1
-        Volpredicted_fgarch <- NA  # 初始化
-        success <- FALSE  # 成功标志
-        while (attempt <= max_attempts && !success) {
-          Volpredicted_fgarch <- tryCatch({
-            result <- fun_garch(
-              data_N = Winlen_est,
-              p=1,
-              data_n_lowfreq = data_n_lowfreq,
-              Return_vec_lowfreq = ReturnDf_est_lowfreq
-            )
-            success <- TRUE  # 标记成功
-            sum(result$predicted_Volfun)
-          }, error = function(e) {
-            message(sprintf("第 %d 次尝试 fun_garch 出错：%s", attempt, e$message))
-            attempt <<- attempt + 1  # 增加尝试次数
-            return(NA)
-          })
-        }
+        if (with_fgarch) {
+          # fgarch
+          wrong_number = 0
+          max_attempts <- 5
+          attempt <- 1
+          Volpredicted_fgarch <- NA  # 初始化
+          success <- FALSE  # 成功标志
+          while (attempt <= max_attempts && !success) {
+            Volpredicted_fgarch <- tryCatch({
+              result <- fun_garch(
+                data_N = Winlen_est,
+                p=1,
+                data_n_lowfreq = data_n_lowfreq,
+                Return_vec_lowfreq = ReturnDf_est_lowfreq
+              )
+              success <- TRUE  # 标记成功
+              sum(result$predicted_Volfun)
+            }, error = function(e) {
+              message(sprintf("第 %d 次尝试 fun_garch 出错：%s", attempt, e$message))
+              attempt <<- attempt + 1  # 增加尝试次数
+              return(NA)
+            })
+          }
 
-        # 如果全部尝试失败，则使用 BV_est 替代
-        if (!success) {
-          message("fun_garch 连续失败 5 次，使用 tail(BV_est, 5) 的均值作为 Volpredicted_fgarch 的替代值")
-          Volpredicted_fgarch <- mean(tail(BV_est, 5), na.rm = TRUE)
-          wrong_number <- wrong_number + 1  # 计数器加一
+          # 如果全部尝试失败，则使用 BV_est 替代
+          if (!success) {
+            message("fun_garch 连续失败 5 次，使用 tail(BV_est, 5) 的均值作为 Volpredicted_fgarch 的替代值")
+            Volpredicted_fgarch <- mean(tail(BV_est, 5), na.rm = TRUE)
+            wrong_number <- wrong_number + 1  # 计数器加一
+          }
+          Forecasting_result[i,'fGARCH'] = Volpredicted_fgarch
+          gc()
         }
-        Forecasting_result[i,'fGARCH'] = Volpredicted_fgarch
-        gc()
+        if (i %% 25L == 0L || i == Winlen_fore) {
+          progress(amount = if (i %% 25L == 0L) 25L else i %% 25L,
+                   message = sprintf("Trial %d: %d/%d days, %.0f s", trail, i, Winlen_fore,
+                                     proc.time()[["elapsed"]] - start_time[["elapsed"]]))
+        }
       }
       invalid <- which(!is.finite(Forecasting_result), arr.ind = TRUE)
       if (nrow(invalid)) {
@@ -163,8 +172,19 @@ sim_forecast <- local({
       temp_file <- tempfile(tmpdir = result_dir)
       saveRDS(Forecasting_result, temp_file)
       if (!file.rename(temp_file, result_file)) stop("Cannot save ", result_file)
-      gc()
+      invisible(NULL)
     }
+    old_plan <- future::plan()
+    on.exit(future::plan(old_plan), add = TRUE)
+    if (workers == 1L) future::plan(future::sequential)
+    else future::plan(future::multisession, workers = workers)
+    progressr::with_progress({
+      progress <- progressr::progressor(steps = length(trials) * (data_N - Winlen_est))
+      future.apply::future_lapply(trials, forecast_trial, progress = progress,
+                                  future.chunk.size = 1L, future.seed = TRUE,
+                                  future.packages = c("vars", "forecast", "tidyverse", "fda",
+                                                      if (with_fgarch) "CurVol"))
+    }, enable = TRUE)
     invisible(result_dir)
   }
 })
