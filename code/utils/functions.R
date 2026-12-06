@@ -33,7 +33,8 @@ VAR_FPC_SCORES<-function(normal_fpc_score_4pre,Knumber,type){
       fit <- ar(normal_fpc_score_4pre, aic = TRUE) 
       prediction = predict(fit, n.ahead = 1)$pred[1]
     }else{
-      prediction = apply(normal_fpc_score_4pre,2,function(x) forecast(auto.arima(x),h=1)$mean[[1]])
+      prediction = apply(normal_fpc_score_4pre,2,function(x) forecast(auto.arima(x,max.d = 0),h=1)$mean[[1]])
+      # prediction = apply(normal_fpc_score_4pre,2,function(x) forecast(auto.arima(x,max.d = 0),h=1)$mean[[1]])
     }
   }else if (type == 'component_ARIMA'){
     if(Knumber == 1){ # 阶数为1则采用ARIMA模型
@@ -308,7 +309,7 @@ efVP = function(kappa, data_N, data_n, ell, Return_vec, cov_type, score_predict_
 }
 
 ## 2.2 HAR-BV ####
-HAR_bv = function(data_N, data_n, Return_vec){
+HAR_bv = function(data_N, data_n, Return_vec, next_day = FALSE){
   BV = sapply(seq(1, length(Return_vec), by = data_n),
               function(i) (pi/2)*sum(abs(Return_vec[i:min(i+data_n-2,length(Return_vec)-1)])*
                                        abs(Return_vec[(i+1):min(i+data_n-1,length(Return_vec))])))
@@ -328,6 +329,11 @@ HAR_bv = function(data_N, data_n, Return_vec){
   }
   HarModel = lm(BV ~ `BV_lag1` + `BV_w` + `BV_m`, data = Data_HAR) # 模型估计
   Data4fore = Data_HAR[nrow(Data_HAR),c('BV_lag1','BV_w','BV_m')] # 自变量向量
+  if (next_day) {
+    Data4fore <- data.frame(BV_lag1 = BV[data_N],
+                            BV_w = mean(BV[(data_N-4):(data_N-1)]),
+                            BV_m = mean(BV[(data_N-21):(data_N-5)]))
+  }
   vol_predicted = (predict(HarModel, newdata = Data4fore)) # 模型预测
   result = list(
     'BV_predicted' = vol_predicted

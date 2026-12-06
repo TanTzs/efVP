@@ -6,3 +6,4 @@ data/
 
 # 忽略doc文件夹及其所有内容
 doc/
+.Rproj.user

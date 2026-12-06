@@ -1,8 +1,9 @@
-#include "E:\FunVolPrediction\FunVolPrediction\utils\DGP_utils\head\nr3.h"
-#include "E:\FunVolPrediction\FunVolPrediction\utils\DGP_utils\head\ran.h"
-#include "E:\FunVolPrediction\FunVolPrediction\utils\DGP_utils\head\gamma.h"
-#include "E:\FunVolPrediction\FunVolPrediction\utils\DGP_utils\head\deviates.h"
-#include "E:\FunVolPrediction\FunVolPrediction\utils\DGP_utils\head\Statistics.h"
+#include <filesystem>
+#include <iomanip>
+#include "../../utils/DGP_utils/head/nr3.h"
+#include "../../utils/DGP_utils/head/ran.h"
+#include "../../utils/DGP_utils/head/gamma.h"
+#include "../../utils/DGP_utils/head/deviates.h"
 #include<fstream>
 #include <math.h>
 
@@ -12,8 +13,16 @@
 #define Store_num 2880   //一天2880个数据，即n的取值
 #define PI acos(-1)
 
-void main()
+// Run from the project root with scenario_1 or scenario_2.
+int main(int argc, char** argv)
 {
+    if (argc != 2 || (std::string(argv[1]) != "scenario_1" && std::string(argv[1]) != "scenario_2")) {
+        std::cerr << "Usage: DGP_efVP scenario_1|scenario_2 (from project root)\n";
+        return 1;
+    }
+    const std::string scenario = argv[1];
+    const std::filesystem::path txt_dir = std::filesystem::path("data") / "txt";
+    const auto output_dir = txt_dir / scenario;
 	//定义随机数
 	Int random_seed = 20001; //start with 10000
 	Normaldev_BM ND(0.0, 1.0, random_seed); //生成（0，1）的标准正态随机数
@@ -34,7 +43,9 @@ void main()
 
 	//Stock 1
 	Doub mu_1 = 0.0005; Doub rho_1 = -0.5; 
-	Doub lambda_1 = 0.6; Doub eta_1 = 0.4068; Doub xi_1 = 0.6; //上一个版本是lambda_1 = 4,xi_1 = 1.8; 我们尝试设其更改为lambda_1 =  0.6, xi_1 = 0.6. 尝试看看efVP的结果.
+	const Doub lambda_1 = scenario == "scenario_1" ? 4.0 : 0.6;
+	const Doub xi_1 = scenario == "scenario_1" ? 1.8 : 0.6;
+	const Doub eta_1 = 0.4068;
 	Doub lambda_1_tilde = 0.693; Doub nu_1_OU = 1.; Doub alpha_1_OU = 0.1; 
 	Doub _jintens_1 = 0.19; Doub _jsize_1 = 0.006; //jump size sd
 
@@ -42,7 +53,6 @@ void main()
 	Doub sigma_1_mean = eta_1 + nu_1_OU * alpha_1_OU;
 
 	//存储数据所需
-	Char iter_char[256] = ""; Char filesuffix[256] = ".txt"; Int tmp = 0;
 
 	/************************************/
 	/******* auxillary variables ********/
@@ -72,17 +82,15 @@ void main()
 	std::ifstream new_inFile_1;
 	VecDoub g1_vol(m, 0.);//【装入了数据】
 
-	Doub element_1; Int row_1 = 0;
-
-	//读取数据
-	new_inFile_1.open("E:\\FunVolPrediction\\FunVolPrediction\\data\\data\\DGP_data\\Pattern\\2019_to_2023_g_I_square.txt");
-	if (new_inFile_1.is_open()) {
-		while (new_inFile_1 >> element_1)
-		{
-			g1_vol[row_1++] = element_1;
-		}
-	}
-	new_inFile_1.close();
+    new_inFile_1.open(txt_dir / "Pattern" / "2019_to_2023_g_I_square.txt");
+    for (Int row = 0; row < m; ++row) {
+        if (!(new_inFile_1 >> g1_vol[row])) {
+            std::cerr << "Missing or incomplete EUR/USD pattern under data/txt/Pattern\n";
+            return 1;
+        }
+    }
+    std::filesystem::create_directories(output_dir / "LogPrice");
+    std::filesystem::create_directories(output_dir / "Vol");
 
 	/******************************/
 	/********** 剩余参数 **********/
@@ -115,32 +123,32 @@ void main()
 		Doub last_v1_time = 0.;
 
 		//输出提示
-		cout << "DGP1_efVP_lambda_0dot6_ " << iter + 1 << "th sample path is being generated..." << endl;
+		cout << scenario << " " << iter + 1 << "th sample path is being generated..." << endl;
 
 		//定义输出
-		tmp = iter + 1;
-		_itoa_s(tmp, iter_char, 10);
+
+
 
 		/*定义价格1输出*/
-		Char New_XJP_1[256] = "LogPrice_I_Iter";
-		strcat_s(New_XJP_1, iter_char);
-		strcat_s(New_XJP_1, filesuffix);
+
+
+
 		MatDoub Xcombine_1(NAO_comp, 1, 0.);
 		MatDoub Xcombine_1_nojump(NAO_comp, 1, 0.); // 和 Xcombine_1 尺寸一致
 		MatDoub Store_X1(Store_comp, 1, 0.);
 		MatDoub Store_X1_nojump(Store_comp, 1, 0.);
 
 		/*定义第一波动率输出*/
-		Char New_sigma_1[256] = "Sigma_SM_I_Iter";
-		strcat_s(New_sigma_1, iter_char);
-		strcat_s(New_sigma_1, filesuffix);
+
+
+
 		MatDoub Sigma_combine_1(NAO_comp, 1, 0.);//Nao_comp行，1列 ，初始化全是0元素【这个就是所有的数据，但是我们用不了NAo_comp这么多，只需Store_comp这么多】
 		MatDoub Store_sigma_1(Store_comp, 1, 0.);
 
 		/*定义未加时间趋势的第一波动率输出*/
-		Char New_sigma_1_tilde[256] = "Sigma_tilde_SM_I_Iter";
-		strcat_s(New_sigma_1_tilde, iter_char);
-		strcat_s(New_sigma_1_tilde, filesuffix);
+
+
+
 		MatDoub Sigma_combine_1_tilde(NAO_comp, 1, 0.);
 		MatDoub Store_sigma_1_tilde(Store_comp, 1, 0.);
 
@@ -385,28 +393,21 @@ void main()
 		cout << "The total computing time in second is: " << double(end - start) / CLOCKS_PER_SEC << endl;
 
 		////存储文件
-		std::string newLogPricePath = "E:\\FunVolPrediction\\FunVolPrediction\\data\\data\\DGP_data\\Sim_Data\\efVP_lambda_0dot6_EURUSD\\LogPrice\\" +
-			std::string(New_XJP_1);
-		std::string newnojumpLogPricePath = "E:\\FunVolPrediction\\FunVolPrediction\\data\\data\\DGP_data\\Sim_Data\\efVP_lambda_0dot6_EURUSD\\LogPrice_nojump\\" +
-			std::string(New_XJP_1);
-		std::string newVolPath = "E:\\FunVolPrediction\\FunVolPrediction\\data\\data\\DGP_data\\Sim_Data\\efVP_lambda_0dot6_EURUSD\\Vol\\" +
-			std::string(New_sigma_1);
-		std::string newVolTildePath = "E:\\FunVolPrediction\\FunVolPrediction\\data\\data\\DGP_data\\Sim_Data\\efVP_lambda_0dot6_EURUSD\\Vol_tilde\\" +
-			std::string(New_sigma_1_tilde);
-		std::string newVolCIRPath = "E:\\FunVolPrediction\\FunVolPrediction\\data\\data\\DGP_data\\Sim_Data\\efVP_lambda_0dot6_EURUSD\\Vol_CIR\\" +
-			std::string(New_sigma_1_tilde);
-		std::string newVolNonGaussianOUPath = "E:\\FunVolPrediction\\FunVolPrediction\\data\\data\\DGP_data\\Sim_Data\\efVP_lambda_0dot6_EURUSD\\Vol_NonGaussianOU\\" +
-			std::string(New_sigma_1_tilde);
-
-
-		//检验输出
-		AtoT(Store_X1, Store_comp, 1, newLogPricePath.c_str());
-		//AtoT(Store_X1_nojump, Store_comp, 1, newnojumpLogPricePath.c_str());
-		//AtoT(Store_sigma_1_tilde, Store_comp, 1, newVolTildePath.c_str());
-		
-		AtoT(Store_sigma_1, Store_comp, 1, newVolPath.c_str());
-		//AtoT(Store_Sigma_combine_1_CIR, Store_comp, 1, newVolCIRPath.c_str());
-		//AtoT(Store_Sigma_combine_1_NonGaussianOU, Store_comp, 1, newVolNonGaussianOUPath.c_str());
+        const auto suffix = std::to_string(iter + 1) + ".txt";
+        std::ofstream prices(output_dir / "LogPrice" / ("LogPrice_I_Iter" + suffix));
+        std::ofstream volatility(output_dir / "Vol" / ("Sigma_SM_I_Iter" + suffix));
+        prices << std::scientific << std::setprecision(8);
+        volatility << std::scientific << std::setprecision(8);
+        for (Int row = 0; row < Store_comp; ++row) {
+            prices << Store_X1[row][0] << '\n';
+            volatility << Store_sigma_1[row][0] << '\n';
+        }
+        prices.close();
+        volatility.close();
+        if (!prices || !volatility) {
+            std::cerr << "Failed to write simulation trial " << iter + 1 << '\n';
+            return 1;
+        }
 
 	}
 
