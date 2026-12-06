@@ -1,0 +1,20 @@
+﻿  DGP_efVP.cpp
+E:\FunVolPrediction\FunVolPrediction\utils\DGP_utils\head\deviates.h(138,18): warning C4244: “参数”: 从“Llong”转换到“const int”，可能丢失数据
+  (编译源文件“../../DGP_efVP.cpp”)
+  
+E:\FunVolPrediction\FunVolPrediction\utils\DGP_utils\head\deviates.h(138,35): warning C4244: “参数”: 从“Llong”转换到“const int”，可能丢失数据
+  (编译源文件“../../DGP_efVP.cpp”)
+  
+E:\FunVolPrediction\FunVolPrediction\utils\DGP_utils\head\deviates.h(139,21): warning C4244: “参数”: 从“Llong”转换到“const int”，可能丢失数据
+  (编译源文件“../../DGP_efVP.cpp”)
+  
+E:\FunVolPrediction\FunVolPrediction\utils\DGP_utils\head\Statistics.h(44,27): warning C4267: “=”: 从“size_t”转换到“int”，可能丢失数据
+  (编译源文件“../../DGP_efVP.cpp”)
+  
+E:\FunVolPrediction\FunVolPrediction\simulation\DGP\DGP_efVP.cpp(13,9): warning C4005: “PI”: 宏重定义
+      E:\FunVolPrediction\FunVolPrediction\utils\DGP_utils\head\Statistics.h(1,9):
+      参见“PI”的前一个定义
+  
+E:\FunVolPrediction\FunVolPrediction\simulation\DGP\DGP_efVP.cpp(15,6): warning C4326: “main”的返回类型应为“int”而非“void”
+E:\FunVolPrediction\FunVolPrediction\simulation\DGP\DGP_efVP.cpp(97,15): warning C4244: “初始化”: 从“double”转换到“Int”，可能丢失数据
+  DGP_efVP.vcxproj -> E:\FunVolPrediction\FunVolPrediction\simulation\DGP\DGP_efVP\DGP_efVP\x64\Debug\DGP_efVP.exe
